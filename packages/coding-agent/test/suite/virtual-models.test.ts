@@ -391,7 +391,7 @@ describe("AgentSession virtual models", () => {
 
 		expect(result.summary).toContain("summary");
 		expect(reasons()).toEqual(["user", "user", "direct"]);
-		// The router's model and thinking level apply. The provider layer sizes output from that model.
-		expect(summaries).toEqual(["large:low", "large:low"]);
+		// The router's model applies. Thinking is off for compaction summaries (see hacks/HACKS.md).
+		expect(summaries).toEqual(["large:off", "large:off"]);
 	});
 });

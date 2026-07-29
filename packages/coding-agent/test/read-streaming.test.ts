@@ -41,18 +41,19 @@ function referenceRead(
 	limit: number | undefined,
 ): { text: string; details: { truncation: TruncationResult } | undefined } {
 	const allLines = textContent.split("\n");
-	const totalFileLines = allLines.length;
+	// A trailing newline ends the last line; the empty split element is not a line (#7329).
+	const totalFileLines = allLines.length > 1 && allLines.at(-1) === "" ? allLines.length - 1 : allLines.length;
 	const startLine = offset ? Math.max(0, offset - 1) : 0;
 	const startLineDisplay = startLine + 1;
-	if (startLine >= allLines.length) {
-		throw new Error(`Offset ${offset} is beyond end of file (${allLines.length} lines total)`);
+	if (startLine >= totalFileLines) {
+		throw new Error(`Offset ${offset} is beyond end of file (${totalFileLines} lines total)`);
 	}
 	let selectedContent: string;
 	let userLimitedLines: number | undefined;
 	if (limit !== undefined) {
 		const endLine = Math.min(startLine + limit, allLines.length);
 		selectedContent = allLines.slice(startLine, endLine).join("\n");
-		userLimitedLines = endLine - startLine;
+		userLimitedLines = Math.min(startLine + limit, totalFileLines) - startLine;
 	} else {
 		selectedContent = allLines.slice(startLine).join("\n");
 	}
@@ -73,8 +74,8 @@ function referenceRead(
 			outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Use offset=${nextOffset} to continue.]`;
 		}
 		details = { truncation };
-	} else if (userLimitedLines !== undefined && startLine + userLimitedLines < allLines.length) {
-		const remaining = allLines.length - (startLine + userLimitedLines);
+	} else if (userLimitedLines !== undefined && startLine + userLimitedLines < totalFileLines) {
+		const remaining = totalFileLines - (startLine + userLimitedLines);
 		const nextOffset = startLine + userLimitedLines + 1;
 		outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
 	} else {
@@ -214,6 +215,27 @@ describe("read tool streaming", () => {
 		}
 	});
 
+	// https://github.com/earendil-works/pi/issues/7329
+	it("counts a trailing newline as ending the last line, not an extra line (#7329)", async () => {
+		const text = "alpha\nbeta\n";
+		const bytes = Buffer.from(text, "utf-8");
+		const beyond = { error: "Offset 3 is beyond end of file (2 lines total)" };
+		// Streaming path and buffer path must both report 2 lines, not the 3 a naive split yields.
+		expect(await readWith(streamingOps(bytes, 1), 3, undefined)).toEqual(beyond);
+		expect(await readWith(streamingOps(bytes, 4096), 3, undefined)).toEqual(beyond);
+		const ops: ReadOperations = { readFile: async () => bytes, access: async () => {} };
+		expect(await readWith(ops, 3, undefined)).toEqual(beyond);
+		// The truncation notice reports the same count.
+		const long = `${lines(250, (i) => `line ${i}`)}\n`;
+		const longBytes = Buffer.from(long, "utf-8");
+		const notice = "[Showing lines 1-200 of 250. Use offset=201 to continue.]";
+		expect(
+			((await readWith(streamingOps(longBytes, 4096), undefined, undefined)) as { text: string }).text,
+		).toContain(notice);
+		const longOps: ReadOperations = { readFile: async () => longBytes, access: async () => {} };
+		expect(((await readWith(longOps, undefined, undefined)) as { text: string }).text).toContain(notice);
+	});
+
 	it("reads local files through the default stream", async () => {
 		const path = join(tempDir, "local.txt");
 		const text = lines(3000, (i) => `${i} ${"w".repeat(i % 40)}`);
@@ -317,7 +339,7 @@ describe("read tool streaming", () => {
 			{ encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
 		);
 		expect(output).toBe(
-			`[Line 1 is 200.0MB, exceeds 50.0KB limit. Use bash: sed -n '1p' big.log | head -c ${DEFAULT_MAX_BYTES}]`,
+			`[Line 1 is 200.0MB, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '1p' big.log | head -c ${DEFAULT_MAX_BYTES}]`,
 		);
 	});
 
