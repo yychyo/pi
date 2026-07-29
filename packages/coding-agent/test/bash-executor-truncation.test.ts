@@ -2,6 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { executeBashWithOperations } from "../src/core/bash-executor.ts";
 import { bashExecutionToText } from "../src/core/messages.ts";
+import { DEFAULT_MAX_BYTES } from "../src/core/tools/truncate.ts";
 
 describe("user bash output truncation (#10164)", () => {
 	const tempFiles: string[] = [];
@@ -36,7 +37,9 @@ describe("user bash output truncation (#10164)", () => {
 		expect(await readFile(result.fullOutputPath!, "utf-8")).toBe(first + last);
 
 		expect(result.cancelled).toBe(cancelled);
-		expect(result.output).toBe(last);
+		// The fork truncates tool output at DEFAULT_MAX_BYTES (8KB, see hacks/HACKS.md), so the retained
+		// tail is the last 8KB of the output rather than the whole final chunk.
+		expect(result.output).toBe(last.slice(-DEFAULT_MAX_BYTES));
 		expect(result.truncated).toBe(true);
 		expect(
 			bashExecutionToText({ role: "bashExecution", command: "cat build.log", timestamp: 0, ...result }),

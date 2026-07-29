@@ -107,7 +107,7 @@ function toReadOutput(content: (TextContent | ImageContent)[]): ReadToolOutput {
 	return image ? { type: "image", data: image.data, mimeType: image.mimeType, note: text } : text;
 }
 
-/** The lines a read shows, with the file's line count; line counts follow `text.split("\n")`. */
+/** The lines a read shows, with the file's line count; a trailing newline ends the last line instead of starting an empty one (#7329). */
 interface SelectedLines {
 	totalFileLines: number;
 	truncation: TruncationResult;
@@ -129,10 +129,13 @@ function isStreamableRange(offset: number | undefined, limit: number | undefined
 /** Select lines from a whole file in memory: for operations without createReadStream and unusual ranges. */
 function selectLinesFromBuffer(buffer: Buffer, startLine: number, limit: number | undefined): SelectedLines {
 	const allLines = buffer.toString("utf-8").split("\n");
+	// split keeps an empty element after a trailing newline; that element ends the last line, it is not a line (#7329).
+	const totalFileLines = allLines.length > 1 && allLines.at(-1) === "" ? allLines.length - 1 : allLines.length;
+	// The selection keeps the element, so the joined text matches the streaming path byte for byte.
 	const endLine = limit === undefined ? undefined : Math.min(startLine + limit, allLines.length);
 	const truncation = truncateHead(allLines.slice(startLine, endLine).join("\n"));
 	const firstLineBytes = truncation.firstLineExceedsLimit ? Buffer.byteLength(allLines[startLine], "utf-8") : 0;
-	return { totalFileLines: allLines.length, truncation, firstLineBytes };
+	return { totalFileLines, truncation, firstLineBytes };
 }
 
 /**
@@ -156,6 +159,8 @@ async function selectLinesFromStream(
 	let selectedBytes = 0;
 	let firstLineBytes = 0;
 	let lastLineEmpty = true;
+	// Whether the stream ends with a newline; the last chunk that carries bytes decides it.
+	let endsWithNewline = false;
 	// The selected line being read: its text, while it is stored, and its size.
 	let pieces: string[] | undefined = [];
 	let lineBytes = 0;
@@ -187,6 +192,7 @@ async function selectLinesFromStream(
 		lineHasText = false;
 	};
 	const select = (text: string) => {
+		if (text.length > 0) endsWithNewline = text.endsWith("\n");
 		let position = 0;
 		// Start of the selected text in this piece, measured as a whole: the joined lines' size.
 		let selectionStart = -1;
@@ -223,7 +229,7 @@ async function selectLinesFromStream(
 		totalLines: selectedBytes === 0 ? 0 : selectedLines - (lastLineEmpty ? 1 : 0),
 		totalBytes: selectedBytes,
 	};
-	return { totalFileLines: line + 1, truncation, firstLineBytes };
+	return { totalFileLines: line + 1 - (endsWithNewline ? 1 : 0), truncation, firstLineBytes };
 }
 
 export function createReadToolDefinition(

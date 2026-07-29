@@ -117,14 +117,14 @@ describe("Coding Agent Tools", () => {
 			const output = getTextOutput(result);
 
 			expect(output).toContain("Line 1");
-			expect(output).toContain("Line 2000");
-			expect(output).not.toContain("Line 2001");
-			expect(output).toContain("[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]");
+			expect(output).toContain("Line 200");
+			expect(output).not.toContain("Line 201");
+			expect(output).toContain("[Showing lines 1-200 of 2500. Use offset=201 to continue.]");
 		});
 
 		it("should truncate when byte limit exceeded", async () => {
 			const testFile = join(testDir, "large-bytes.txt");
-			// Create file that exceeds 50KB byte limit but has fewer than 2000 lines
+			// Create file that exceeds the byte limit but has fewer lines than the line limit
 			const lines = Array.from({ length: 500 }, (_, i) => `Line ${i + 1}: ${"x".repeat(200)}`);
 			writeFileSync(testFile, lines.join("\n"));
 
@@ -205,7 +205,7 @@ describe("Coding Agent Tools", () => {
 			expect(result.details?.truncation?.truncated).toBe(true);
 			expect(result.details?.truncation?.truncatedBy).toBe("lines");
 			expect(result.details?.truncation?.totalLines).toBe(2500);
-			expect(result.details?.truncation?.outputLines).toBe(2000);
+			expect(result.details?.truncation?.outputLines).toBe(200);
 		});
 
 		it("should detect image MIME type from file magic (not extension)", async () => {
@@ -833,10 +833,10 @@ describe("Coding Agent Tools", () => {
 			const output = getTextOutput(result);
 
 			expect(result.details?.truncation?.totalLines).toBe(4000);
-			expect(result.details?.truncation?.outputLines).toBe(2000);
-			expect(output).toContain("line-2001");
+			expect(result.details?.truncation?.outputLines).toBe(200);
+			expect(output).toContain("line-3801");
 			expect(output).toContain("line-4000");
-			expect(output).toMatch(/\[Showing lines 2001-4000 of 4000\. Full output: /);
+			expect(output).toMatch(/\[Showing lines 3801-4000 of 4000\. Full output: /);
 			expect(output).not.toContain("4001");
 		});
 
@@ -857,7 +857,7 @@ describe("Coding Agent Tools", () => {
 
 			expect(result.details?.truncation?.lastLinePartial).toBe(true);
 			expect(output).toContain("yyyyEND");
-			expect(output).toMatch(/\[Showing last 50\.0KB of line 2 /);
+			expect(output).toMatch(/\[Showing last 8\.0KB of line 2 /);
 		});
 
 		// #12350: an over-long line followed by a blank line returned "(no output)".
@@ -881,7 +881,7 @@ describe("Coding Agent Tools", () => {
 
 			expect(result.details?.truncation?.lastLinePartial).toBe(true);
 			expect(output).toMatch(/^y+END\r?\n/);
-			expect(output).toMatch(/\[Showing last 50\.0KB of line 2 /);
+			expect(output).toMatch(/\[Showing last 8\.0KB of line 2 /);
 		});
 
 		it("should decode UTF-8 characters split across output chunks", async () => {
@@ -1056,7 +1056,7 @@ describe("Coding Agent Tools", () => {
 
 			const output = getTextOutput(result);
 			expect(output).toContain("150 matches limit reached");
-			expect(output).toContain("50.0KB limit reached");
+			expect(output).toContain("8.0KB limit reached");
 			expect(result.details?.matchLimitReached).toBe(150);
 			expect(result.details?.truncation?.totalLines).toBe(150);
 		});
@@ -1064,8 +1064,8 @@ describe("Coding Agent Tools", () => {
 		// https://github.com/earendil-works/pi/issues/9276
 		it("should report truncation when stored output ends exactly at the byte cap", async () => {
 			const testFile = join(testDir, "x");
-			// 103 rows of 500 bytes plus one of 12 bytes, with newlines, join to exactly 50KB; one more match follows.
-			writeFileSync(testFile, [...Array(103).fill("x".repeat(490)), "x".repeat(7), "extra x"].join("\n"));
+			// 23 rows of 354 bytes plus two of 14 bytes, with newlines, join so the last stored row ends exactly at 8KB; more matches follow.
+			writeFileSync(testFile, [...Array(23).fill("x".repeat(349)), "x".repeat(7), "extra x"].join("\n"));
 
 			const result = await grepTool.execute("test-call-byte-cap-boundary", {
 				pattern: "x",
@@ -1073,8 +1073,8 @@ describe("Coding Agent Tools", () => {
 				limit: 1000,
 			});
 
-			expect(getTextOutput(result)).toContain("[50.0KB limit reached]");
-			expect(result.details?.truncation?.totalLines).toBe(105);
+			expect(getTextOutput(result)).toContain("[8.0KB limit reached]");
+			expect(result.details?.truncation?.totalLines).toBe(25);
 		});
 
 		// https://github.com/earendil-works/pi/issues/9276
@@ -1360,7 +1360,7 @@ describe("Coding Agent Tools", () => {
 		});
 
 		it("should report full output totals past the byte cap", async () => {
-			// 300 names of 200 bytes join to about 60KB; equal lengths make the kept prefix independent of fd's order.
+			// 300 names of 200 bytes join to about 60KB, well past the byte cap; equal lengths make the kept prefix independent of fd's order.
 			const names = Array.from({ length: 300 }, (_, i) => `${String(i).padStart(3, "0")}${"x".repeat(193)}.txt`);
 			for (const name of names) writeFileSync(join(testDir, name), "");
 
@@ -1369,7 +1369,7 @@ describe("Coding Agent Tools", () => {
 			expect(result.details?.truncation).toEqual({ ...expected, content: result.details?.truncation?.content });
 			expect(result.details?.truncation?.content.split("\n")).toHaveLength(expected.outputLines);
 			expect(result.details?.resultLimitReached).toBeUndefined();
-			expect(getTextOutput(result)).toMatch(/\n\n\[50\.0KB limit reached\]$/);
+			expect(getTextOutput(result)).toMatch(/\n\n\[8\.0KB limit reached\]$/);
 		});
 
 		it("should ask custom glob operations for one result past the limit", async () => {

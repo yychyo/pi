@@ -2978,7 +2978,7 @@ export class AgentSession {
 			request.headers,
 			customInstructions,
 			signal,
-			request.thinkingLevel,
+			undefined, // HACK: disable thinking for compaction — thinking slows it down with no value added (see hacks/HACKS.md)
 			this.agent.streamFunction,
 			request.env,
 			this.settingsManager.getRetrySettings(),
